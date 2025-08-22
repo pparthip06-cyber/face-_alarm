@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Face Alarm</title>
+  <script src="https://cdn.jsdelivr.net/npm/face-api.js"></script>
+</head>
+<body>
+  <h2>Face Alarm System</h2>
+  <video id="video" width="720" height="560" autoplay muted></video>
+  <audio id="alarmSound" src="https://actions.google.com/sounds/v1/alarms/alarm_clock.ogg"></audio>
+
+  <script>
+    const video = document.getElementById("video");
+    const alarmSound = document.getElementById("alarmSound");
+
+    // Start webcam
+    async function startVideo() {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ video: {} });
+        video.srcObject = stream;
+      } catch (err) {
+        alert("Camera access denied: " + err);
+      }
+    }
+
+    // const MODEL_URL = 'https://cdn.jsdelivr.net/gh/justadudewhohacks/face-api.js-models@master';
+
+Promise.all([
+  faceapi.nets.ssdMobilenetv1.loadFromUri(`${MODEL_URL}/ssd_mobilenetv1`),
+  faceapi.nets.faceLandmark68Net.loadFromUri(`${MODEL_URL}/face_landmark_68`),
+  faceapi.nets.faceRecognitionNet.loadFromUri(`${MODEL_URL}/face_recognition`)
+]).then(startVideo);
+
+    // Known faces
+    async function loadLabeledImages() {
+      const labels = ["Me"]; // folder: known_faces/Me/your_images.jpg
+      return Promise.all(
+        labels.map(async label => {
+          const descriptions = [];
+          for (let i = 1; i <= 3; i++) {
+            const img = await faceapi.fetchImage(`known_faces/${label}/${i}.jpg`);
+            const detections = await faceapi
+              .detectSingleFace(img)
+              .withFaceLandmarks()
+              .withFaceDescriptor();
+            descriptions.push(detections.descriptor);
+          }
+          return new faceapi.LabeledFaceDescriptors(label, descriptions);
+        })
+      );
+    }
+
+    video.addEventListener("play", async () => {
+      const labeledFaceDescriptors = await loadLabeledImages();
+      const faceMatcher = new faceapi.FaceMatcher(labeledFaceDescriptors, 0.6);
+
+      setInterval(async () => {
+        const detections = await faceapi
+          .detectAllFaces(video)
+          .withFaceLandmarks()
+          .withFaceDescriptors();
+
+        const results = detections.map(d =>
+          faceMatcher.findBestMatch(d.descriptor)
+        );
+
+        if (results.length > 0) {
+          if (results[0].label === "Me") {
+            alarmSound.pause();
+            alarmSound.currentTime = 0;
+          } else {
+            if (alarmSound.paused) {
+              alarmSound.play();
+            }
+          }
+        }
+      }, 1000);
+    });
+  </script>
+</body>
+  </html>
